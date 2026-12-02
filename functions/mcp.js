@@ -72,11 +72,17 @@ function rateOk(now = Date.now()) {
 
 // -------------------------------------------------------------- upstream ---
 
-async function upstream(url) {
+const UPSTREAM_TIMEOUT_MS = 8000;
+const ARCHIVE_TIMEOUT_MS = 25000; // long ERA5 ranges are slow: an 80-year request hit the old 8 s limit
+
+async function upstream(url, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   let resp;
   try {
-    resp = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-  } catch {
+    resp = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    if (err && err.name === 'TimeoutError') {
+      throw new UserError(`weather API timed out after ${timeoutMs / 1000} s, retry once or ask for a shorter range`);
+    }
     throw new UserError('weather API unreachable, retry shortly');
   }
   const body = await resp.text();
@@ -304,7 +310,7 @@ async function toolDailyHistory(args) {
     timezone: 'auto',
     ...unitParams(args.units),
   });
-  const d = await upstream(`${ARCHIVE_BASE}?${p}`);
+  const d = await upstream(`${ARCHIVE_BASE}?${p}`, ARCHIVE_TIMEOUT_MS);
   const times = d.daily && Array.isArray(d.daily.time) ? d.daily.time : [];
   if (!times.length) throw new UserError('the archive returned no data for this range');
 
